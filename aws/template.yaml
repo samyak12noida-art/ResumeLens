@@ -1,0 +1,56 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: ResumeLens PDF processing
+
+Parameters:
+  MongoUri: { Type: String, NoEcho: true }
+  OpenAIKey: { Type: String, NoEcho: true }
+  LlmModel: { Type: String, Default: gpt-4o-mini }
+
+Resources:
+  ResumeBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub resumelens-${AWS::AccountId}-${AWS::Region}
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault: { SSEAlgorithm: AES256 }
+
+  ProcessResume:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: ../server/
+      Handler: src/lambda.handler
+      Runtime: nodejs22.x
+      Timeout: 60
+      MemorySize: 512
+      Environment:
+        Variables:
+          MONGODB_URI: !Ref MongoUri
+          OPENAI_API_KEY: !Ref OpenAIKey
+          LLM_MODEL: !Ref LlmModel
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action: s3:GetObject
+              Resource: !Sub arn:aws:s3:::resumelens-${AWS::AccountId}-${AWS::Region}/uploads/*
+      Events:
+        Uploaded:
+          Type: S3
+          Properties:
+            Bucket: !Ref ResumeBucket
+            Events: s3:ObjectCreated:*
+            Filter:
+              S3Key:
+                Rules:
+                  - { Name: prefix, Value: uploads/ }
+                  - { Name: suffix, Value: .pdf }
+
+Outputs:
+  BucketName:
+    Value: !Ref ResumeBucket
